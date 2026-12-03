@@ -1,0 +1,285 @@
+---
+title: "Anza_Community_Activity"
+format: html
+editor: visual
+---
+
+# Anza-Borrego Community Diversity
+
+Author: Amy King-Henry, Sarah Kimball
+
+December 2, 2024
+
+MCRS Quantitative Methods
+
+## Summary
+
+The goal of this exercise is to analyze species community data collected near the Steele-Burnand Anza-Borrego Desert Research Center in two locations (a north-facing slope and a south-facing slope) with three different survey methods.
+
+All three methods followed the same five replicate 50 meter transects, which were coded by color.
+
+- **1-m x 1-m quadrats** placed every 5 meters on alternating sides of the transect and surveyed for **percent cover** of each species and ground cover type present.
+
+- **5-m x 5-m quads** placed every 10 meters on alternating sides of the transect and surveyed for **species counts/abundance**.
+
+- **Point-line-intercept** surveys along the transect every meter, recording the species hits (and plant heights) along the transect, which also approximates **percent cover**.
+
+![](images/clipboard-2039306840.png)
+
+![](images/clipboard-3355585371.png)
+
+![](images/clipboard-1037802720.png)
+
+Our research questions are:
+
+1.  Is there a difference in **species richness** between the North and South facing slopes?
+
+2.  Is there a difference in **diversity** (richness + evenness) between the North and South facing slopes?
+
+3.  Are species assemblages in transects on the North slopes **more similar** to each other than to transects on the South slopes?
+
+Your table will be assigned one of the three datasets to work with today. Please work as a team to solve the following problems!
+
+## Packages and Data Import:
+
+```{r}
+library(tidyverse)
+library(readxl)
+library(vegan)
+
+#GC_List <- read_sheet(
+#  'https://docs.google.com/spreadsheets/d/1Upkkk0qt7Bj9JgjMvVpQVtZAPgZblfjK-eAAOqJnyJU/edit?usp=sharing', 
+#  sheet = 2) 
+
+#SpeciesList <- read_sheet(
+#  'https://docs.google.com/spreadsheets/d/1Upkkk0qt7Bj9JgjMvVpQVtZAPgZblfjK-eAAOqJnyJU/edit?usp=sharing', 
+#  sheet = "SpeciesList")
+
+#Quad5x5_raw <- read_sheet(
+#  'https://docs.google.com/spreadsheets/d/1Upkkk0qt7Bj9JgjMvVpQVtZAPgZblfjK-eAAOqJnyJU/edit?usp=sharing', 
+#  sheet = "PI_5x5quads") 
+
+#Quad1x1_raw <- read_sheet(
+#  'https://docs.google.com/spreadsheets/d/1Upkkk0qt7Bj9JgjMvVpQVtZAPgZblfjK-eAAOqJnyJU/edit?usp=sharing', 
+#  sheet = "1x1QuadTransects") 
+
+#PI_LineInt_raw <- read_sheet(
+#  'https://docs.google.com/spreadsheets/d/1Upkkk0qt7Bj9JgjMvVpQVtZAPgZblfjK-eAAOqJnyJU/edit?usp=sharing', 
+#  sheet = "Line_Point_Intercept") 
+
+#save(GC_List, SpeciesList, Quad5x5_raw, Quad1x1_raw, PI_LineInt_raw, file = "AnzaDiv2024.Rdata")
+
+load(file = "AnzaDiv2024.Rdata")
+
+GC_List
+SpeciesList
+Quad5x5_raw
+Quad1x1_raw
+PI_LineInt_raw
+```
+
+## Data Cleaning:
+
+### Clean "Tidy" Data
+
+First, make a clean data frame that:
+
+1.  Filters for only Species information, not Ground Cover
+2.  Gets rid of columns with information about teams, entry/QAQC
+3.  Summarizes the data so that there is one row per Transect_Color x Species combination.
+4.  Filter out NA rows
+
+- for the Quad 1x1, you should have the columns Site, Transect_Color, Species, and Percent_Cover.
+
+- for the Quad 5x5, you should have the columns Site, Transect_Color, Species, and Count.
+
+- For the Point-Intercept, you should have the columns Site, Transect_Color, Species, and Hits.
+
+```{r}
+
+
+```
+
+### Community Matrix
+
+From your clean data, use pivot_wider() to convert your data to a matrix.
+
+```{r}
+
+
+```
+
+## Challenge #1: Anza Species Richness
+
+### Calculate Species Richness for each transect
+
+Calculate species richness **per transect** (i.e., pool over the quadrats for each transect) for your assigned survey method dataset from the Anza dataset.
+
+This data frame should have the columns Site, Transect_Color, and SpRich.
+
+```{r}
+
+```
+
+***When you're done, add your teams values to the poster on the glass windows in the column for your survey method(s).***
+
+### Summary
+
+Make a ggplot column plot that shows the **average** species richness with standard error bars to compare the species richness at the North site compared to the South Site. Your plot should have two columns, one for North and one for South, with errorbars.
+
+```{r}
+
+```
+
+## Challenge #2: Anza Diversity Indices
+
+### Calculate **Shannon diversity per transect and site**
+
+for your assigned survey method dataset from the Anza dataset.
+
+```{r}
+
+```
+
+### Calculate **Simpson diversity per transect and site**
+
+```{r}
+
+```
+
+### Make column plots for each Shannon and Simpson similar to your Species Richness comparison plot. Use the patchwork package to view all three next to each other. Are there any patterns?
+
+```{r}
+
+```
+
+### Combine your Species Richness, Shannon Diversity, and Simpson diversity into one data frame. It should have the columns: Site, Transect_Color, SpRich, Shannon, Simpson.
+
+```{r}
+
+
+```
+
+***When you're done, add your values to the poster in the column for your survey method(s).***
+
+## Challenge #3: Similarity & Dendrograms
+
+### Step 1: From your matrix data frame, add a Site_Transect code column using mutate() and paste().
+
+Save that column by itself to an object called "Codes".
+
+```{r}
+Temp_mat <- Quad1x1_Matrix |> 
+  mutate(Site_Transect = paste(Site, Transect_Color, sep = "_")) 
+
+Codes <- Temp_mat$Site_Transect
+```
+
+### Step 2: Convert your data frame to a matrix.
+
+1.  Use ungroup() to remove any grouping variables
+2.  select only the species columns
+3.  use as.matrix()
+4.  Use rownames() to assign Codes as the rownames for your new matrix.
+
+```{r}
+Temp_mat <- Temp_mat |> 
+  ungroup() |> 
+  select(CHOBRE:UNKSP9) |> 
+  as.matrix() 
+
+rownames(Temp_mat) <- Codes
+```
+
+### Step 3: Compute the Bray-Curtis similarity index for your transects using vegdist(method = "bray")
+
+```{r}
+Temp_mat |> vegdist(method = "bray") 
+```
+
+### Plot the dendrogram using hclust() and plot().
+
+```{r}
+Temp_mat |> vegdist(method = "bray") |> hclust() |> plot()
+```
+
+***put your teams dendrogram up on the table's tv screen when you are done, and call everyone over for review***
+
+## Challenge #4: PCoA - Principal Coordinates Analysis
+
+PCoA (Principal coordinates analysis) can be useful for visualizing distances between points, more than just correlations or similiarity.
+
+#### Step 1: Make the association matrix
+
+In the line below, replace MY_MATRIX\[,c(SP_COL1:SP_COL_LAST)\] with the name of your team's matrix object and the column numbers corresponding to the first and last species column in your matrix.
+
+```{r}
+dist.grid <- vegdist( decostand(MY_MATRIX[,c(SP_COL1:SP_COL_LAST)], method = "log"), method = "bray")
+```
+
+#### Step 2: run the PCoA analysis function
+
+(do not change)
+
+```{r}
+grid.pcoa <- cmdscale(dist.grid, eig=T, k=2)
+```
+
+#### Step 3: extracting the eigenvalues - these determine how much variance is explained by each axis. The first two values explain the most variance.
+
+(do not change)
+
+```{r}
+grid.pcoa$eig[1:2]/sum(grid.pcoa$eig)*100
+```
+
+#### Step 4: Visualize
+
+Replace MY_MATRIX with the name of your matrix data frame. Otherwise do not change.
+
+```{r}
+# reformat the data
+grid.df <- data.frame(PCo1 = grid.pcoa$points[,1], 
+                      PCo2 = grid.pcoa$points[,2],
+                      Site = MY_MATRIX$Site)
+#hulls
+sitefill<-grid.df |> 
+  group_by(Site) |> 
+  slice(chull(PCo1, PCo2))
+# make the plot
+site_plot <- ggplot() +
+  geom_point(
+    aes(x=PCo1,
+        y=PCo2,
+        color=(Site)),
+    data=grid.df) +
+  geom_polygon( # adds polygons to connect the points in the same treatment
+    data=sitefill, aes(x = PCo1, y = PCo2, fill = Site), alpha=0.25)
+
+site_plot
+```
+
+## Challenge #5: NMDS
+
+Similar to above, replace MY_MATRIX and SP_COL1:SP_COL_LAST
+
+```{r}
+library(ggrepel)
+
+my_nmds_results <- metaMDS(MY_MATRIX[,c(SP_COL1:SP_COL_LAST)], k = 2)
+
+my_nmds_points <- data.frame(NMDS1 = my_nmds_results$points[,1], 
+                      NMDS2 = my_nmds_results$points[,2],
+                      Site = MY_MATRIX$Site) 
+
+my_nmds_species <- data.frame(NMDS1 = my_nmds_results$species[,1], 
+                      NMDS2 = my_nmds_results$species[,2],
+                      Species = rownames(my_nmds_results$species)) |> 
+  filter(!grepl("UNK",Species))
+
+ggplot(my_nmds_points) + aes(x = NMDS1, y = NMDS2, color = Site)+
+  geom_point() + 
+  stat_ellipse() + 
+  geom_label_repel(data = my_nmds_species, aes(x = NMDS1, y = NMDS2, label = Species), color = "black" )
+
+```
