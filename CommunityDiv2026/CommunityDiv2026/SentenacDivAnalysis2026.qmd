@@ -1,0 +1,274 @@
+---
+title: "Sentenac Diversity Activity"
+format: html
+editor: visual
+---
+
+## Sentenac Diversity Activity
+
+### Import Data and Load Packages
+
+```{r}
+library(tidyverse)
+
+library(googlesheets4)
+
+library(vegan)
+
+library(readr)
+
+#Cover_Data <- read_sheet("https://docs.google.com/spreadsheets/d/1ot91jZnrip3OkFc6lpoxuY6vRe7z95UkgfzhwC-Zur4/edit?gid=0#gid=0", sheet = "Percent_Cover_and_Plot_Info")
+
+#Species_Data <- read_sheet("https://docs.google.com/spreadsheets/d/1ot91jZnrip3OkFc6lpoxuY6vRe7z95UkgfzhwC-Zur4/edit?gid=0#gid=0", sheet = "Species_Entry", skip = 1)
+
+#Species_List <- read_sheet("https://docs.google.com/spreadsheets/d/1ot91jZnrip3OkFc6lpoxuY6vRe7z95UkgfzhwC-Zur4/edit?gid=0#gid=0", sheet = "SpeciesList") |> 
+#  rename(Species = `Six Letter Code`)
+
+#Habitat <- read_sheet("https://docs.google.com/spreadsheets/d/1ot91jZnrip3OkFc6lpoxuY6vRe7z95UkgfzhwC-Zur4/edit?gid=0#gid=0", sheet = "HabitatClass")
+
+#save(Cover_Data, Species_Data, Species_List, Habitat, file = "SentenacData2026.Rdata")
+
+Trees <- read_csv(file = "dead_alive_all_wide_coords_updated.csv")
+
+load(file = "SentenacData2026.Rdata")
+
+Cover_Data
+Species_Data
+Species_List
+Habitat
+Trees <- Trees |> rename(GridCell_ID = Gridcell.ID)
+```
+
+## Cleaning and formatting
+
+### Creating the species matrix
+
+```{r}
+Species_Data_Clean <- Species_Data |> 
+  select(-GridCell_ID) |> 
+  pivot_longer(
+    cols = c(1:36), 
+    names_to = "GridCell_ID", 
+    values_to = "Species") |> 
+  drop_na(Species) |> 
+  distinct() |> #get rid of duplicates looks for rows that are identical
+  mutate(Present = 1) 
+
+Species_Matrix <- Species_Data_Clean |> 
+  pivot_wider(names_from = Species, values_from = Present, values_fill = 0) |> arrange(GridCell_ID) |> 
+  filter(GridCell_ID != "E26B")
+```
+
+### Calculate Species Richness
+
+```{r}
+SpRich_Sums <- rowSums(Species_Matrix[,2:63]) |> 
+  data.frame() |> 
+  rename(SpRich = rowSums.Species_Matrix...2.63..) |> 
+  mutate(GridCell_ID = Species_Matrix$GridCell_ID) 
+SpRich_Sums
+```
+
+### Calculate Jaccard Similarity per Quad
+
+```{r}
+Species_Matrix_rownames <- as.matrix(Species_Matrix[,2:63] )
+
+rownames(Species_Matrix_rownames) <- Species_Matrix$GridCell_ID
+
+Species_Matrix_rownames |> 
+  #select(-GridCell_ID) |> 
+  vegdist(method = "jaccard") |> hclust() |> plot()
+```
+
+### Separate out Most Abundant native and non-native species
+
+```{r}
+MostAbund <- Species_Data |> 
+  filter(
+    GridCell_ID == "MostAbund_Native" | 
+      GridCell_ID == "MostAbund_NonNat") |>   
+  pivot_longer(
+    cols = c(2:37), 
+    names_to = "GridCell_ID_Bleh", 
+    values_to = "Species")
+
+MostAbund_Clean <- MostAbund |> 
+  mutate(
+    NativeStatus = 
+      case_when(
+        GridCell_ID == "MostAbund_Native" ~ "native",
+        GridCell_ID == "MostAbund_NonNat" ~ "non-native")) |> 
+  select(-GridCell_ID) |> 
+  rename(GridCell_ID = GridCell_ID_Bleh) |> 
+  pivot_wider(names_from = NativeStatus, values_from = Species) #|> 
+  #separate(GridCell_ID, into = c("GridCell_ID", "Other"), sep = 3) |> 
+  #select(-Other)
+```
+
+### Format Percent Cover and other environmental data
+
+```{r}
+Cover_Data_Clean1 <- Cover_Data |> 
+  select(GridCell_ID, Vegetation_perc:Salt_Deposit_YN) |> 
+  full_join(MostAbund_Clean) |> 
+  full_join(SpRich_Sums) |> 
+  full_join(Habitat) |> 
+  #full_join(Trees) |>
+  drop_na(Vegetation_perc) |> 
+  mutate(Salt_Deposit_YN = case_when(
+    Salt_Deposit_YN == "Y" ~ 1,
+    Salt_Deposit_YN == "N" ~ 0
+  )) |> 
+  arrange(GridCell_ID)
+
+Cover_Data_Clean_withSpecies <- Cover_Data_Clean |> full_join(Species_Matrix)
+
+Cover_Data_Clean <- Cover_Data |> 
+  select(GridCell_ID, Vegetation_perc:Salt_Deposit_YN) |> 
+  full_join(MostAbund_Clean) |> 
+  full_join(SpRich_Sums) |> 
+  full_join(Habitat) |> 
+  full_join(Trees) |>
+  drop_na(Vegetation_perc, perc_dead) |> 
+  mutate(Salt_Deposit_YN = case_when(
+    Salt_Deposit_YN == "Y" ~ 1,
+    Salt_Deposit_YN == "N" ~ 0
+  )) |> 
+  arrange(GridCell_ID)
+
+Cover_Data_Clean_withSpecies <- Cover_Data_Clean |> full_join(Species_Matrix)
+
+```
+
+## Principal Components Analysis
+
+### Compute the PCA
+
+```{r}
+install.packages("factoextra")
+library(factoextra)
+PCA <- prcomp(Cover_Data_Clean[,c(2:8,11)], scale = TRUE, center = TRUE)
+summary(PCA)
+
+PCA_treedata <- prcomp(Cover_Data_Clean[,c(2:8,11,13:16)], scale = TRUE, center = TRUE)
+summary(PCA_treedata)
+```
+
+### Graph results
+
+```{r}
+PCA1_graph <- fviz_pca_biplot(
+  PCA, 
+  xlab = "PC1 (31.7%)", 
+  ylab = "PC2 (20.2%)", 
+  repel = TRUE, 
+  col.var = "black", 
+  col.ind = "gray", 
+  title = "", 
+  label = "var")
+PCA1_graph
+
+PCAtrees_graph <- fviz_pca_biplot(
+  PCA_treedata, 
+  xlab = "PC1 (22%)", 
+  ylab = "PC2 (19.7%)", 
+  repel = TRUE, 
+  col.var = "black", 
+  col.ind = "gray", 
+  title = "", 
+  label = "var")
+PCAtrees_graph
+```
+
+## NMDS
+
+### Calculate distances
+
+```{r}
+example_NMDS = metaMDS(Species_Matrix[,c(2:63)],k=2,trymax=100)
+
+example_NMDS_points <- data.frame(NMDS1 = example_NMDS$points[,1], 
+                                  NMDS2 = example_NMDS$points[,2],
+                                  GridCell_ID = Species_Matrix$GridCell_ID) |> 
+  left_join(Cover_Data_Clean)
+
+example_NMDS_species <- data.frame(NMDS1 = example_NMDS$species[,1], 
+                                   NMDS2 = example_NMDS$species[,2],
+                                   Species = rownames(example_NMDS$species)) |> 
+  left_join(Species_List)
+```
+
+### Graph
+
+```{r}
+library(ggrepel)
+ggplot(example_NMDS_points) + 
+  aes(x = NMDS1, y = NMDS2, color = Habitat)+
+  geom_point() + 
+  stat_ellipse() + 
+  geom_label_repel(data = example_NMDS_species, aes(x = NMDS1, y = NMDS2, label = Species), color = "black" )
+
+```
+
+### Add environmental variables to graph
+
+```{r}
+en = envfit(example_NMDS, Cover_Data_Clean1[,2:8,11], permutations = 999, na.rm = TRUE)
+
+en_coord_cont = as.data.frame(scores(en, "vectors")) * ordiArrowMul(en)
+en_coord_cat = as.data.frame(scores(en, "factors")) * ordiArrowMul(en)
+```
+
+### Base R Graph
+
+```{r}
+plot(example_NMDS)
+plot(en)
+```
+
+### Fancy GGPlot Graph
+
+```{r}
+gg = ggplot(data = example_NMDS_points, aes(x = NMDS1, y = NMDS2)) + 
+     geom_point(size = 3, alpha = 0.5) + 
+      geom_text_repel(data = example_NMDS_species, aes(x = NMDS1, y = NMDS2, label = Species, colour = `Native Status`) )+
+     scale_colour_manual(values = c("orange", "steelblue"))  + 
+     geom_segment(aes(x = 0, y = 0, xend = NMDS1, yend = NMDS2), 
+       data = en_coord_cont, size =1, alpha = 0.5, colour = "red") +
+     #geom_point(data = en_coord_cat, aes(x = NMDS1, y = NMDS2), 
+      # shape = "diamond", size = 4, alpha = 0.6, colour = "navy") +
+     #geom_text(data = en_coord_cat, aes(x = NMDS1, y = NMDS2+0.04), 
+    #   label = row.names(en_coord_cat), colour = "navy", fontface = "bold") + 
+     geom_label(data = en_coord_cont, aes(x = NMDS1, y = NMDS2), colour = "red", 
+       fontface = "bold", label = row.names(en_coord_cont)) + 
+     theme(axis.title = element_text(size = 10, face = "bold", colour = "grey30"), 
+       panel.background = element_blank(), panel.border = element_rect(fill = NA, colour = "grey30"), 
+       axis.ticks = element_blank(), axis.text = element_blank(), legend.key = element_blank(), 
+       legend.title = element_text(size = 10, face = "bold", colour = "grey30"), 
+       legend.text = element_text(size = 9, colour = "grey30")) 
+
+     
+gg
+
+gg = ggplot(data = example_NMDS_points, aes(x = NMDS1, y = NMDS2)) + 
+  geom_point(size = 3, alpha = 0.5, aes(colour = Habitat)) + 
+  geom_text_repel(data = example_NMDS_species, aes(x = NMDS1, y = NMDS2, label = Species) )+
+  #scale_colour_manual(values = c("orange", "steelblue"))  + 
+  geom_segment(aes(x = 0, y = 0, xend = NMDS1, yend = NMDS2), 
+               data = en_coord_cont, size =1, alpha = 0.5, colour = "red") +
+  #geom_point(data = en_coord_cat, aes(x = NMDS1, y = NMDS2), 
+  # shape = "diamond", size = 4, alpha = 0.6, colour = "navy") +
+  #geom_text(data = en_coord_cat, aes(x = NMDS1, y = NMDS2+0.04), 
+  #   label = row.names(en_coord_cat), colour = "navy", fontface = "bold") + 
+  geom_label(data = en_coord_cont, aes(x = NMDS1, y = NMDS2), colour = "red", 
+             fontface = "bold", label = row.names(en_coord_cont)) + 
+  theme(axis.title = element_text(size = 10, face = "bold", colour = "grey30"), 
+        panel.background = element_blank(), panel.border = element_rect(fill = NA, colour = "grey30"), 
+        axis.ticks = element_blank(), axis.text = element_blank(), legend.key = element_blank(), 
+        legend.title = element_text(size = 10, face = "bold", colour = "grey30"), 
+        legend.text = element_text(size = 9, colour = "grey30")) 
+
+
+gg
+```
