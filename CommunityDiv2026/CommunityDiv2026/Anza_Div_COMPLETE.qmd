@@ -1,0 +1,528 @@
+---
+title: "Anza_Community_Activity"
+format: html
+editor: visual
+---
+
+# Anza-Borrego Community Diversity
+
+Author: Amy King-Henry, Sarah Kimball
+
+December 2, 2024
+
+MCRS Quantitative Methods
+
+## Summary
+
+The goal of this exercise is to analyze species community data collected near the Steele-Burnand Anza-Borrego Desert Research Center in two locations (a north-facing slope and a south-facing slope) with three different survey methods.
+
+All three methods followed the same five replicate 50 meter transects, which were coded by color.
+
+- **1-m x 1-m quadrats** placed every 5 meters on alternating sides of the transect and surveyed for **percent cover** of each species and ground cover type present.
+
+- **5-m x 5-m quads** placed every 10 meters on alternating sides of the transect and surveyed for **species counts/abundance**.
+
+- **Point-line-intercept** surveys along the transect every meter, recording the species hits (and plant heights) along the transect, which also approximates **percent cover**.
+
+![](images/clipboard-2039306840.png)
+
+![](images/clipboard-3355585371.png)
+
+![](images/clipboard-1037802720.png)
+
+Our research questions are:
+
+1.  Is there a difference in **species richness** between the North and South facing slopes?
+
+2.  Is there a difference in **diversity** (richness + evenness) between the North and South facing slopes?
+
+3.  Are species assemblages in transects on the North slopes **more similar** to each other than to transects on the South slopes?
+
+Your table will be assigned one of the three datasets to work with today. Please work as a team to solve the following problems!
+
+## Packages and Data Import:
+
+```{r}
+library(tidyverse)
+library(googlesheets4)
+library(vegan)
+
+GC_List <- read_sheet(
+  'https://docs.google.com/spreadsheets/d/1Upkkk0qt7Bj9JgjMvVpQVtZAPgZblfjK-eAAOqJnyJU/edit?usp=sharing', 
+  sheet = 2) 
+
+SpeciesList <- read_sheet(
+  'https://docs.google.com/spreadsheets/d/1Upkkk0qt7Bj9JgjMvVpQVtZAPgZblfjK-eAAOqJnyJU/edit?usp=sharing', 
+  sheet = "SpeciesList")
+
+Quad5x5_raw <- read_sheet(
+  'https://docs.google.com/spreadsheets/d/1Upkkk0qt7Bj9JgjMvVpQVtZAPgZblfjK-eAAOqJnyJU/edit?usp=sharing', 
+  sheet = "PI_5x5quads") 
+
+Quad1x1_raw <- read_sheet(
+  'https://docs.google.com/spreadsheets/d/1Upkkk0qt7Bj9JgjMvVpQVtZAPgZblfjK-eAAOqJnyJU/edit?usp=sharing', 
+  sheet = "1x1QuadTransects") 
+
+PI_LineInt_raw <- read_sheet(
+  'https://docs.google.com/spreadsheets/d/1Upkkk0qt7Bj9JgjMvVpQVtZAPgZblfjK-eAAOqJnyJU/edit?usp=sharing', 
+  sheet = "Line_Point_Intercept") 
+```
+
+## Data Cleaning:
+
+### Quad 1x1 (PC) Data Cleaning:
+
+```{r}
+Quad1x1_clean <- Quad1x1_raw |> 
+  select(Transect_Color:Notes) |> 
+  select(-Spp_Status,-EnteredBy, -QAQC_By) |> 
+  #mutate(UniqueID = paste(Site,Transect,Quad_Size, sep = ".")) |> 
+  filter(Type == "Species") |> 
+  rename(Species = GC_Species) |> 
+  group_by(Site, Transect_Color, Quad_Size, Species) |> 
+  summarize(PC_by_Trans = sum(Percent_Cover)) |> 
+  ungroup(Site, Transect_Color, Quad_Size, Species) |> 
+  group_by(Site, Transect_Color, Quad_Size) |> 
+  mutate(Total_Spp_PC = sum(PC_by_Trans), New_PC = PC_by_Trans/Total_Spp_PC) |> 
+  select(-Total_Spp_PC, -PC_by_Trans)
+
+Quad1x1_Matrix <- Quad1x1_clean |> 
+  pivot_wider(names_from = Species, values_from = New_PC, values_fill = 0)
+```
+
+### Quad Data 5x5 (counts) Cleaning:
+
+```{r}
+Quad5x5_clean <- Quad5x5_raw |> 
+  select(Transect_Color:Notes) |> 
+  select(-Spp1_Status, -Spp2_Status, -Spp3_Status, -Ground_Cover, -Notes, -EnteredBy, -QAQC_By) |> 
+  pivot_longer(cols = Spp1:Spp3, names_to = "Spp", values_to = "Species") |> 
+  drop_na(Species) |> 
+  group_by(Transect_Color, Site, Species) |> 
+  summarize(Total_Count = sum(Count))
+
+Quad5x5_matrix <- Quad5x5_clean |> 
+  pivot_wider(names_from = Species, values_from = Total_Count, values_fill = 0)
+```
+
+### Point Line Intercept Data Cleaning:
+
+```{r}
+PI_LineInt_clean <- PI_LineInt_raw |> 
+  select(Transect_Color:Notes) |> 
+  select(-Spp1_Status, -Spp2_Status, -Grass_Ht_cm, -Ground_Cover,
+         -Forb_Ht_cm, -Shrub_Ht_cm, -Tree_Ht_cm,-Notes, -EnteredBy, -QAQC_By, ) |> 
+  pivot_longer(cols = Spp1:Spp2, names_to = "Spp", values_to = "Species") |> drop_na(Species)
+
+
+PI_LineInt_matrix <- PI_LineInt_clean |> 
+  group_by(Site, Transect_Color, Species) |> 
+  count() |> 
+  pivot_wider(names_from = Species, values_from = n, values_fill = 0) |>
+  drop_na()
+  #mutate(Site_Transect = paste(Site, Transect_Color, sep = "_")) |> 
+  #ungroup() |> 
+  #select(Site_Transect, CACTAC:CRYMUR)
+```
+
+## Challenge #1: Anza Species Richness
+
+Calculate species richness **per transect** (i.e., pool over the quadrats for each transect) for your assigned survey method dataset from the Anza dataset.
+
+### Quad 1x1 (Visual Percent Cover) (`Quad1x1_clean`)
+
+```{r}
+Quad1x1_SpRich <- Quad1x1_clean |> 
+  group_by(Transect_Color, Site) |> 
+  count(Species) |> 
+  count() |> 
+  mutate(Survey = "Q1")
+
+```
+
+### Quad 5x5 (`Quad5x5_clean`)
+
+```{r}
+Quad5x5_SpRich <- Quad5x5_clean |> 
+  group_by(Transect_Color, Site) |> 
+  count(Species) |> 
+  count() |> 
+  mutate(Survey = "Q5")
+
+```
+
+### Point Line Intercept Transects (`PI_LineInt_clean`)
+
+```{r}
+PI_LineInt_SpRich <- PI_LineInt_clean |> 
+  group_by(Transect_Color, Site) |> 
+  count(Species) |> 
+  count() |> 
+  mutate(Survey = "Point_Int")
+```
+
+Create a data frame that contains the reference columns (Transect_Color, Site, Quad_Size if appropriate), and columns containing the metrics you have calculated so far. As you calculate more metrics, add them to the data frame as columns. This should have one row per transect.
+
+```{r}
+Summary_SpRich <- bind_rows(Quad1x1_SpRich, Quad5x5_SpRich, PI_LineInt_SpRich) 
+```
+
+***When you're done, add your values to the poster on the glass windows in the column for your survey method(s).***
+
+### Summary
+
+Make a ggplot column plot that shows the **average** species richness with standard error bars to compare the species richness at the North site compared to the South Site.
+
+```{r}
+Summary_SpRich |> 
+  group_by(Site, Survey) |> 
+  summarize(
+    mean_SpRich = mean(n), 
+    sd_SpRich = sd(n), 
+    se_SpRich = sd(n)/sqrt(n()))|> 
+  drop_na() |> 
+  #pivot_longer(cols = c(2:4), names_to = "Survey", values_to = "SpRich") |> 
+  
+  ggplot() + 
+  aes(x = Survey, y = mean_SpRich, fill = Site) +
+  geom_col(position = "dodge") +
+geom_errorbar(aes(ymin = mean_SpRich - se_SpRich, ymax = mean_SpRich + se_SpRich), position = position_dodge(width = 0.9), width = 0.1)
+```
+
+## Challenge #2: Anza Diversity Indices
+
+Calculate **Shannon and Simpson diversity per transect and site** for your assigned survey method dataset from the Refarm dataset.
+
+### Quads 1x1
+
+```{r}
+Q1_Shannon <- Quad1x1_Matrix |> 
+  ungroup() |> 
+  select(-Site, -Transect_Color, -Quad_Size) |> diversity(index = "shannon") 
+
+Q1_Simpson <- Quad1x1_Matrix |> 
+  ungroup() |> 
+  select(-Site, -Transect_Color, -Quad_Size) |> diversity(index = "simpson") 
+
+DivIndex_Q1 <- Quad1x1_Matrix |> 
+  select(Site, Transect_Color) |> 
+  bind_cols(Q1_Shannon, Q1_Simpson) |> 
+    rename(Shannon = `...4`, Simpson = `...5`) |> 
+  mutate(Survey = "Q1") 
+```
+
+### Quad 5x5
+
+```{r}
+Q5_Shannon <- Quad5x5_matrix |> 
+  ungroup() |> 
+  select(-Site, -Transect_Color) |> diversity(index = "shannon") 
+
+Q5_Simpson <- Quad5x5_matrix |> 
+  ungroup() |> 
+  select(-Site, -Transect_Color) |> diversity(index = "simpson") 
+
+DivIndex_Q5 <- Quad5x5_matrix |> 
+  select(Site, Transect_Color) |> 
+  bind_cols(Q5_Shannon, Q5_Simpson) |> 
+  rename(Shannon = `...3`, Simpson = `...4`) |> 
+  mutate(Survey = "Q5")
+```
+
+### Point Line Intercept
+
+```{r}
+PI_Shannon <- PI_LineInt_matrix |> ungroup() |> select(-Site, -Transect_Color) |>  diversity(index = "shannon") 
+
+PI_Simpson <- PI_LineInt_matrix |> ungroup() |> select(-Site, -Transect_Color) |>  diversity(index = "simpson") 
+
+DivIndex_PI <- PI_LineInt_matrix |> 
+  select(Site, Transect_Color) |> 
+  bind_cols(PI_Shannon, PI_Simpson) |> 
+  rename(Shannon = `...3`, Simpson = `...4`) |> 
+  mutate(Survey = "Point_Int")
+
+```
+
+```{r}
+DivIndex <- bind_rows(DivIndex_PI, DivIndex_Q1, DivIndex_Q5) |> full_join(Summary_SpRich) |> select(Site, Transect_Color, Survey, Shannon, Simpson, n)
+```
+
+```{r}
+Summary_Div <- DivIndex |> 
+  pivot_longer(cols = c(Shannon:n), names_to = "Index", values_to = "Value") |>  
+  group_by(Site, Survey, Index) |> 
+  summarize(mean_index = mean(Value),
+            sd_index = sd(Value),
+            se_index = sd(Value)/sqrt(n())) |> 
+  drop_na() 
+  
+Summary_Div |> 
+  ggplot(aes(x = Survey, y = mean_index, fill = Site)) +
+  geom_col(position = "dodge") + 
+  geom_errorbar(aes(ymin = mean_index -se_index, ymax = mean_index + se_index), position = position_dodge(0.9), width = 0.1) + facet_wrap(Index~., scales = "free_y")
+
+```
+
+***When you're done, add your values to the poster in the column for your survey method(s).***
+
+## Challenge #3: Similarity & Dendrograms
+
+Compute the Bray-Curtis similarity index for your transects.
+
+### Quads 1x1
+
+```{r}
+Temp_mat <- Quad1x1_Matrix |> 
+  mutate(Site_Transect = paste(Site, Transect_Color, sep = "_")) 
+
+Codes <- Temp_mat$Site_Transect
+Temp_mat <- Temp_mat |> 
+  ungroup() |> 
+  select(CHOBRE:UNKSP9) |> 
+  as.matrix() 
+
+rownames(Temp_mat) <- Codes
+
+Temp_mat |> vegdist(method = "bray") |> hclust() |> plot()
+```
+
+### Quad 5x5
+
+```{r}
+Temp_mat <- Quad5x5_matrix |> 
+  mutate(Site_Transect = paste(Site, Transect_Color, sep = "_")) 
+
+Codes <- Temp_mat$Site_Transect
+Temp_mat <- Temp_mat |> 
+  ungroup() |> 
+  select(c(CENMEL:UNKSP22)) |> 
+  as.matrix() 
+
+rownames(Temp_mat) <- Codes
+
+Temp_mat |> vegdist(method = "bray") |> hclust() |> plot()
+```
+
+### Point Line Intercept
+
+```{r}
+Temp_mat <- PI_LineInt_matrix |> 
+  mutate(Site_Transect = paste(Site, Transect_Color, sep = "_")) 
+
+Codes <- Temp_mat$Site_Transect
+Temp_mat <- Temp_mat |> 
+  ungroup() |> 
+  select(CACTAC:CRYMUR) |> 
+  as.matrix() 
+
+rownames(Temp_mat) <- Codes
+
+Temp_mat |> vegdist(method = "bray") |> hclust() |> plot()
+```
+
+## Challenge #4: PCoA - Principal Coordinates Analysis
+
+PCoA (Principal coordinates analysis) can be useful for visualizing distances between points, more than just correlations or similiarity.
+
+### Quads 1x1 PCoA
+
+#### Step 1: Make the association matrix
+
+```{r}
+dist.grid <- vegdist( decostand(Quad1x1_Matrix[,c(4:44)], method = "log"), method = "bray")
+```
+
+#### Step 2: run the PCoA analysis function
+
+```{r}
+grid.pcoa <- cmdscale(dist.grid, eig=T, k=2)
+```
+
+#### Step 3: extracting the eigenvalues - these determine how much variance is explained by each axis. The first two values explain the most variance.
+
+```{r}
+grid.pcoa$eig[1:2]/sum(grid.pcoa$eig)*100
+```
+
+#### Step 4: Visualize
+
+```{r}
+# reformat the data
+grid.df <- data.frame(PCo1 = grid.pcoa$points[,1], 
+                      PCo2 = grid.pcoa$points[,2],
+                      Site = Quad5x5_matrix$Site)
+#hulls
+sitefill<-grid.df |> 
+  group_by(Site) |> 
+  slice(chull(PCo1, PCo2))
+# make the plot
+site_plot <- ggplot() +
+  geom_point(
+    aes(x=PCo1,
+        y=PCo2,
+        color=(Site)),
+    data=grid.df) +
+  geom_polygon( # adds polygons to connect the points in the same treatment
+    data=sitefill, aes(x = PCo1, y = PCo2, fill = Site), alpha=0.25)
+
+site_plot
+```
+
+### Quads 5x5 PCoA
+
+#### Step 1: Make the association matrix
+
+```{r}
+dist.grid <- vegdist( decostand(Quad5x5_matrix[,c(3:48)], method = "log"), method = "bray")
+```
+
+#### Step 2: run the PCoA analysis function
+
+```{r}
+grid.pcoa <- cmdscale(dist.grid, eig=T, k=2)
+```
+
+#### Step 3: extracting the eigenvalues - these determine how much variance is explained by each axis. The first two values explain the most variance.
+
+```{r}
+grid.pcoa$eig[1:2]/sum(grid.pcoa$eig)*100
+```
+
+#### Step 4: Visualize
+
+```{r}
+# reformat the data
+grid.df <- data.frame(PCo1 = grid.pcoa$points[,1], 
+                      PCo2 = grid.pcoa$points[,2],
+                      Site = Quad5x5_matrix$Site)
+#hulls
+sitefill<-grid.df |> 
+  group_by(Site) |> 
+  slice(chull(PCo1, PCo2))
+# make the plot
+site_plot <- ggplot() +
+  geom_point(
+    aes(x=PCo1,
+        y=PCo2,
+        color=(Site)),
+    data=grid.df) +
+  geom_polygon( # adds polygons to connect the points in the same treatment
+    data=sitefill, aes(x = PCo1, y = PCo2, fill = Site), alpha=0.25)
+
+site_plot
+```
+
+### Point Line Intercept PCoA
+
+#### Step 1: Make the association matrix
+
+```{r}
+dist.grid <- vegdist( decostand(PI_LineInt_matrix[,c(3:37)], method = "log"), method = "bray")
+```
+
+#### Step 2: run the PCoA analysis function
+
+```{r}
+grid.pcoa <- cmdscale(dist.grid, eig=T, k=2)
+```
+
+#### Step 3: extracting the eigenvalues - these determine how much variance is explained by each axis. The first two values explain the most variance.
+
+```{r}
+grid.pcoa$eig[1:2]/sum(grid.pcoa$eig)*100
+```
+
+#### Step 4: Visualize
+
+```{r}
+# reformat the data
+grid.df <- data.frame(PCo1 = grid.pcoa$points[,1], 
+                      PCo2 = grid.pcoa$points[,2],
+                      Site = Quad5x5_matrix$Site)
+
+#hulls
+sitefill<-grid.df |> 
+  group_by(Site) |> 
+  slice(chull(PCo1, PCo2))
+# make the plot
+site_plot <- ggplot() +
+  geom_point(
+    aes(x=PCo1,
+        y=PCo2,
+        color=(Site)),
+    data=grid.df) +
+  geom_polygon( # adds polygons to connect the points in the same treatment
+    data=sitefill, aes(x = PCo1, y = PCo2, fill = Site), alpha=0.25)
+
+site_plot
+```
+
+## Challenge #5: NMDS
+
+```{r}
+library(ggrepel)
+
+
+nmds_Quad5x5 <- metaMDS(Quad5x5_matrix[,3:48], k = 2)
+
+Quad5x5_nmds_points <- data.frame(NMDS1 = nmds_Quad5x5$points[,1], 
+                      NMDS2 = nmds_Quad5x5$points[,2],
+                      Site = Quad5x5_matrix$Site) 
+
+Quad5x5_nmds_species <- data.frame(NMDS1 = nmds_Quad5x5$species[,1], 
+                      NMDS2 = nmds_Quad5x5$species[,2],
+                      Species = rownames(nmds_Quad5x5$species)) |> 
+  filter(!grepl("UNK",Species))
+
+ggplot(Quad5x5_nmds_points) + aes(x = NMDS1, y = NMDS2, color = Site)+
+  geom_point() + 
+  stat_ellipse() + 
+  geom_text_repel(data = Quad5x5_nmds_species, aes(x = NMDS1, y = NMDS2, label = Species), color = "black" )
+
+Quad5x5_nmds_points
+
+
+  
+  nmds_Quad5x5$species
+
+```
+
+```{r}
+nmds_Quad1x1 <- metaMDS(Quad1x1_Matrix[,4:44], k = 2)
+
+Quad1x1_nmds_points <- data.frame(NMDS1 = nmds_Quad1x1$points[,1], 
+                      NMDS2 = nmds_Quad1x1$points[,2],
+                      Site = Quad1x1_Matrix$Site) 
+
+Quad1x1_nmds_species <- data.frame(NMDS1 = nmds_Quad1x1$species[,1], 
+                      NMDS2 = nmds_Quad1x1$species[,2],
+                      Species = rownames(nmds_Quad1x1$species)) |> 
+  filter(!grepl("UNK",Species))
+
+ggplot(Quad1x1_nmds_points) + aes(x = NMDS1, y = NMDS2, color = Site)+
+  geom_point() + 
+  stat_ellipse() + 
+  geom_label_repel(data = Quad1x1_nmds_species, aes(x = NMDS1, y = NMDS2, label = Species), color = "black" )
+
+
+```
+
+```{r}
+nmds_PI <- metaMDS(PI_LineInt_matrix[,3:39], k = 2)
+
+PI_nmds_points <- data.frame(NMDS1 = nmds_PI$points[,1], 
+                      NMDS2 = nmds_PI$points[,2],
+                      Site = PI_LineInt_matrix$Site) 
+
+PI_nmds_species <- data.frame(NMDS1 = nmds_PI$species[,1], 
+                      NMDS2 = nmds_PI$species[,2],
+                      Species = rownames(nmds_PI$species)) |> 
+  filter(!grepl("UNK",Species))
+
+ggplot(PI_nmds_points) + aes(x = NMDS1, y = NMDS2, color = Site)+
+  geom_point() + 
+  stat_ellipse() + 
+  geom_label_repel(data = PI_nmds_species, aes(x = NMDS1, y = NMDS2, label = Species), color = "black" )
+
+```
